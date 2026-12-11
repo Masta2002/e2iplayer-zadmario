@@ -2067,6 +2067,20 @@ class common:
         dictRet.update({'sts': bRet, 'fsize': downDataSize, 'reason': '' if bRet else reason})
         return dictRet
 
+    def _py2TlsProtocols(self, ctx):
+        # Python 2 only: Cloudflare answers a TLS handshake of Python 2 (OpenSSL 1.0.2) without a protocol
+        # announcement with a 403 challenge (babestube.com, momvids.com, eroticmv.com ...); with "http/1.1"
+        # announced the page comes. ALPN from Python 2.7.10, NPN (Python 2.7.9) before that. Python 3 is not touched.
+        if isPY2():
+            try:
+                if getattr(ssl, 'HAS_ALPN', False) and hasattr(ctx, 'set_alpn_protocols'):
+                    ctx.set_alpn_protocols(['http/1.1'])
+                elif getattr(ssl, 'HAS_NPN', False) and hasattr(ctx, 'set_npn_protocols'):
+                    ctx.set_npn_protocols(['http/1.1'])
+            except Exception:
+                printExc()
+        return ctx
+
     def getUrllibSSLProtocolVersion(self, protocolName):
         if not isinstance(protocolName, basestring):
             GetIPTVNotify().push('getUrllibSSLProtocolVersion error. Please report this problem at https://github.com/oe-mirrors/e2iplayer-zadmario/issues', 'error', 40)
@@ -2196,12 +2210,17 @@ class common:
                     ctx = ssl._create_unverified_context(sslProtoVer)
                 else:
                     ctx = ssl._create_unverified_context()
-                customOpeners.append(urllib2_HTTPSHandler(context=ctx))
+                customOpeners.append(urllib2_HTTPSHandler(context=self._py2TlsProtocols(ctx)))
             except Exception:
                 pass
         elif sslProtoVer != None:
             ctx = ssl.SSLContext(sslProtoVer)
-            customOpeners.append(urllib2_HTTPSHandler(context=ctx))
+            customOpeners.append(urllib2_HTTPSHandler(context=self._py2TlsProtocols(ctx)))
+        elif isPY2():
+            try:
+                customOpeners.append(urllib2_HTTPSHandler(context=self._py2TlsProtocols(ssl.create_default_context())))
+            except Exception:
+                printExc()
 
         #proxy support
         if self.useProxy:
